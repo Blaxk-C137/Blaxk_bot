@@ -1,7 +1,7 @@
 {
   "name": "blaxkbot",
   "version": "3.0.0",
-  "description": "BlaxkBot — merged WhatsApp bot: group management, fun pack, AI, downloads. Runs fully offline; API keys optional.",
+  "description": "BlaxkBot \u2014 merged WhatsApp bot: group management, fun pack, AI, downloads. Runs fully offline; API keys optional.",
   "main": "src/index.js",
   "engines": {
     "node": ">=18.0.0"
@@ -19,6 +19,7 @@
     "axios": "^1.6.0",
     "cheerio": "^1.0.0-rc.12",
     "dotenv": "^17.2.3",
+    "https-proxy-agent": "^9.1.0",
     "mumaker": "^2.0.0",
     "node-fetch": "^3.3.2",
     "pino": "^10.1.0",

@@ -3,6 +3,7 @@ const {
     default: makeWASocket,
     useMultiFileAuthState,
     fetchLatestBaileysVersion,
+    fetchLatestWaWebVersion,
     DisconnectReason,
     Browsers
 } = require('@whiskeysockets/baileys');
@@ -44,20 +45,63 @@ for (const featurePath of FEATURES) {
 let reconnectAttempts = 0;
 const MAX_RECONNECT_ATTEMPTS = 10;
 
+
+// Fetch the current WhatsApp web version through the same proxy agent the
+// socket uses. Baileys' version fetch uses global fetch, which fails against
+// some egress proxies and silently falls back to a stale version WhatsApp
+// rejects (2026-12-21 crash loop: silent exit, no log).
+function logSync(msg) { try { require('fs').writeSync(1, msg + '\n'); } catch {} }
+function fetchWaVersion() {
+    const fallback = () => (fetchLatestWaWebVersion || fetchLatestBaileysVersion)();
+    const proxyUrl = process.env.HTTPS_PROXY || process.env.https_proxy;
+    if (!proxyUrl) return fallback();
+    return new Promise((resolve) => {
+        const fb = () => fallback().then(resolve);
+        const req = require('https').get('https://web.whatsapp.com/sw.js', {
+            agent: new (require('https-proxy-agent').HttpsProxyAgent)(proxyUrl),
+            headers: { 'user-agent': 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36' },
+            timeout: 15000
+        }, (res) => {
+            let data = '';
+            res.on('data', (c) => { data += c; });
+            res.on('end', () => {
+                const match = data.match(/\\?"client_revision\\?":\s*(\d+)/);
+                if (res.statusCode === 200 && match) resolve({ version: [2, 3000, +match[1]], isLatest: true });
+                else fb();
+            });
+        });
+        req.on('timeout', () => { req.destroy(); fb(); });
+        req.on('error', fb);
+    });
+}
+
 async function connectToWhatsApp() {
     const { state, saveCreds } = await useMultiFileAuthState(config.sessionPath);
-    const { version } = await fetchLatestBaileysVersion();
+    const { version, isLatest } = await fetchWaVersion();
+    logSync(`🔌 Connecting (WA version ${version.join('.')}, latest=${isLatest})`);
+    const proxyUrl = process.env.HTTPS_PROXY || process.env.https_proxy;
+    const agent = proxyUrl ? new (require('https-proxy-agent').HttpsProxyAgent)(proxyUrl) : undefined;
 
     const sock = makeWASocket({
         logger,
         auth: state,
         browser: Browsers.appropriate('Chrome'),
         version,
+        agent,
+        connectTimeoutMs: 60000,
         printQRInTerminal: false,
         defaultQueryTimeoutMs: 60000,
         keepAliveIntervalMs: 45000,
         markOnlineOnConnect: false,
         syncFullHistory: false
+    });
+
+    const connectWatchdog = setTimeout(() => {
+        logSync('❌ Connection did not open within 90s; exiting for supervision restart.');
+        process.exit(1);
+    }, 90000);
+    sock.ev.on('connection.update', ({ connection }) => {
+        if (connection === 'open' || connection === 'close') clearTimeout(connectWatchdog);
     });
 
     sock.ev.on('creds.update', saveCreds);
