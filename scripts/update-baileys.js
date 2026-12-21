@@ -7,7 +7,8 @@
 //   2. If it is not newer than the installed version, exit 0 quietly.
 //   3. If newer: back up package.json + package-lock.json, install the new
 //      version (postinstall re-applies scripts/patch-baileys.js), run the
-//      test suite, and restart the bot via systemd.
+//      test suite, and restart the bot via run.sh (direct launch inheriting
+//      this shell's live proxy env; systemd's saved env goes stale).
 //   4. Verify "BlaxkBot Connected!" appears in /tmp/blaxkbot.log within 90s.
 //   5. On any failure (install, tests, or no connection): restore the
 //      backups, reinstall the previous version, restart, and exit 1 so the
@@ -73,7 +74,12 @@ function run(cmd, args, timeoutMs) {
 
 function restartAndVerify() {
     const before = fs.existsSync(LOG) ? fs.statSync(LOG).size : 0;
-    run('systemctl', ['restart', 'blaxkbot'], 30000);
+    // Stop whatever is running (systemd loop or direct launch), then start
+    // fresh via run.sh so the bot inherits this shell's live proxy env.
+    try { run('systemctl', ['stop', 'blaxkbot'], 30000); } catch { /* not running */ }
+    try { run('pkill', ['-f', '(^|/)node src/index\\.js$'], 10000); } catch { /* not running */ }
+    execFileSync('sleep', ['2']);
+    run('bash', [path.join(ROOT, 'run.sh')], 30000);
     const deadline = Date.now() + 90000;
     while (Date.now() < deadline) {
         if (fs.existsSync(LOG)) {
