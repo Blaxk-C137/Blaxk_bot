@@ -13,12 +13,18 @@ cat > "$UNIT" <<'EOF'
 Description=BlaxkBot v3 WhatsApp bot
 After=network-online.target
 Wants=network-online.target
+# The env file's proxy credentials rotate per session and go stale fast;
+# an unbounded restart loop then just hammers WhatsApp with a stale version
+# (2026-12-21). Cap restarts: the 5-minute watchdog relaunches the bot
+# directly with its own fresh shell env (run.sh), which is the real fix.
+StartLimitIntervalSec=600
+StartLimitBurst=5
 
 [Service]
 Type=simple
 WorkingDirectory=/home/hatch/workspace/Blaxk_bot
 ExecStart=/usr/bin/node src/index.js
-Restart=always
+Restart=on-failure
 RestartSec=60
 EnvironmentFile=/etc/systemd/system/blaxkbot.env
 StandardOutput=append:/tmp/blaxkbot.log
